@@ -1,0 +1,209 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[a4paper,margin=18mm,columnsep=7mm]{geometry}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage[colorlinks=true,linkcolor=primary,citecolor=primary,urlcolor=primary]{hyperref}
+
+\definecolor{primary}{RGB}{30,58,95}
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{\Large Fantastic Potato: GPU-Parallel Emergent Cores via Energy-Constrained Low-Rank I/O Bottlenecks}}
+
+\author{
+  \textbf{Masoud Azizi}\\
+  Department of Computer Science, University of Tabriz, Tabriz, Iran\\
+  \small \texttt{mablue92@gmail.com} \quad|\quad
+  ORCID: \href{https://orcid.org/0000-0002-8864-0533}{0000-0002-8864-0533} \quad|\quad
+  GitHub: \href{https://github.com/mablue}{github.com/mablue}
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Modern deep neural networks achieve high hardware throughput through dense, GPU-parallel tensor operations, yet suffer from high parameter coupling, lack of structural modularity, and catastrophic forgetting in continual learning. Conversely, biologically inspired morphogenetic and reaction-diffusion architectures (such as Gray-Scott pattern formation and dynamic graph rewiring) exhibit emergent high cohesion and low coupling, but fragment memory and break GPU parallelism. We bridge this gap with \textbf{Fantastic Potato} (Energy-Constrained Modular Cores), a fixed-shape, GPU-parallel tensor architecture (\texttt{einsum}-batched cores) that initializes with dormant capacity and organically wakes up specialized cores under a differentiable Hard-Concrete $L_0$ energy budget. Inside each core, computation is dense and unconstrained (\textit{high cohesion}); between cores, communication is restricted to a narrow low-rank I/O bus (\textit{low coupling}). Furthermore, we introduce \textbf{Asymmetric Coupling Isolation}, which freezes active cores and optimizer momentum while masking outgoing couplings from newly spawned cores onto prior task heads. On a 2-phase compositional continual learning benchmark without data replay, our architecture achieves \textbf{+0.0000 forgetting} on Task~1 ($0.0211 \rightarrow 0.0211$ MSE) while spawning new cores for Task~2 ($0.0421$ MSE), whereas a Dense MLP suffers catastrophic forgetting ($0.0152 \rightarrow 0.4010$ MSE). On a 5-task Split-Digits image benchmark, our model preserves \textbf{0.0\% forgetting} across all five sequential tasks (recruiting $3 \rightarrow 5 \rightarrow 8 \rightarrow 11 \rightarrow 13$ out of $15$ cores) while exposing an explicit I/O bandwidth trade-off on raw pixel inputs.
+\end{abstract}
+
+\section{Introduction}
+A central principle in complex systems and software engineering is \textit{high internal cohesion} paired with \textit{low external coupling}. Standard neural architectures—including multilayer perceptrons (MLPs) and dense Transformers—violate this principle: every neuron participates in dense, entangled representations across the entire input space. When a new task arrives sequentially without experience replay, gradient updates overwrite shared weights, causing catastrophic forgetting~\cite{kirkpatrick2017overcoming}.
+
+In biological morphogenesis, spatial structure emerges from local resource competition rather than manual wiring. In the Gray-Scott reaction-diffusion system~\cite{pearson1993complex}, an activator morphogen $v$ grows by consuming a shared substrate $u$, forming labyrinthine ridges separated by substrate-depleted moats. Translated to neural networks, neurons born along a ridge form densely connected cores, while crossing a depleted moat incurs high metabolic cost, naturally inducing sparse inter-core I/O bridges. However, simulating partial differential equations (PDEs) or dynamically resizing graphs in memory destroys GPU matrix-multiplication (\texttt{GEMM}) parallelism.
+
+To preserve GPU throughput while retaining emergent modularity, we abstract resource-constrained morphogenesis into a \textbf{fixed-shape tensor architecture}:
+\begin{enumerate}
+  \item \textbf{Zero-to-Modular Awakening:} Candidate cores are pre-allocated in contiguous GPU tensors but initialized dormant via Hard-Concrete $L_0$ gates~\cite{louizos2018learning}, waking only when task error gradient overcomes the metabolic energy penalty.
+  \item \textbf{Cohesion--Coupling Separation:} Each core executes dense internal transformations via batched \texttt{einsum}, while inter-core communication passes through a narrow low-rank I/O bus ($d_{\text{io}} \ll d_{\text{core}}$) over $T$ recurrent steps.
+  \item \textbf{Asymmetric Coupling Isolation:} Upon task completion, active cores and their Adam momentum are frozen, and newly awakened cores are masked from writing into prior task heads or prior cores' bus slots, guaranteeing zero interference.
+\end{enumerate}
+
+\section{Related Work}
+\textbf{Modular and Independent Mechanisms.} Recurrent Independent Mechanisms (RIMs)~\cite{goyal2019rims} partition recurrent state into semi-independent modules that compete via top-$k$ attention. Global Workspace Theory (GWT) architectures~\cite{vanrullen2021gwt,goyal2021coordination} route module outputs through a shared low-dimensional workspace. Modular networks have also been shown to break sample-complexity scaling laws on compositional tasks~\cite{breaking2024modularity}. Unlike RIMs and GWT, our cores start dormant under an explicit $L_0$ energy budget and recruit capacity incrementally.
+
+\textbf{Resource-Constrained Growth and Sparsity.} Brain-Inspired Modular Training (BIMT)~\cite{liu2023bimt} uses spatial wiring penalties to induce anatomical modularity. Recent work formalizes differentiable growth across breadth, depth, and time~\cite{growing2026bdt}, while $L_0$-MoE~\cite{l0moe2026} applies Hard-Concrete $L_0$ regularization~\cite{louizos2018learning} to prune Mixture-of-Experts dimensions. Our work unifies $L_0$ energy gating with continual-learning isolation.
+
+\textbf{Continual Learning.} Elastic Weight Consolidation (EWC)~\cite{kirkpatrick2017overcoming} penalizes drift on Fisher-important weights, whereas PackNet~\cite{mallya2018packnet} iteratively prunes and freezes sub-networks. Instead of post-hoc pruning, our model grows from dormant capacity on demand.
+
+\begin{table*}[!htbp]
+\centering
+\caption{Comparison of architectural paradigms for emergent modularity and GPU efficiency.}
+\label{tab:paradigms}
+\begin{tabularx}{\textwidth}{lXXXX}
+\toprule
+\textbf{Paradigm} & \textbf{Emergent Structure} & \textbf{GPU Parallelism} & \textbf{Coupling Control} & \textbf{Continual Isolation} \\
+\midrule
+Dynamic Graph / PDE & High (spatial ridges) & Low (fragmented) & Indirect (wiring cost) & Manual rewiring \\
+RIMs~\cite{goyal2019rims} & Medium (fixed $K$) & High (batched) & Top-$k$ attention & Shared weights drift \\
+PackNet~\cite{mallya2018packnet} & Post-hoc pruning & Medium (sparse masks) & Unconstrained & Hard mask freeze \\
+\textbf{Fantastic Potato} & \textbf{High (demand-driven)} & \textbf{High (\texttt{einsum})} & \textbf{Low-rank I/O ($d_{\text{io}} \ll d_{\text{core}}$)} & \textbf{Asymmetric mask ($0\%$ drift)} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\section{Methodology}
+Figure~\ref{fig:arch} illustrates the overall architecture. Given an input $x \in \mathbb{R}^{B \times d_{\text{in}}}$, we project it into $K$ narrow I/O ports $z^{(0)} = \text{reshape}(W_{\text{in}} x, [B, K, d_{\text{io}}])$, where $d_{\text{io}} \ll d_{\text{core}}$.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig1_architecture.png}
+  \caption{Energy-Constrained Modular Cores: dense \texttt{einsum} intra-core computation paired with a narrow low-rank I/O bus and Hard-Concrete $L_0$ birth gates.}
+  \label{fig:arch}
+\end{figure}
+
+\subsection{Hard-Concrete $L_0$ Energy Gating and Gradient Probing}
+Each core $k \in \{1, \dots, K\}$ is controlled by a learnable log-odds parameter $\alpha_k$ initialized below the activation threshold ($\alpha_k = -1.35$). Following Louizos et al.~\cite{louizos2018learning}, during training we sample $u \sim \mathcal{U}(10^{-4}, 1-10^{-4})$ and compute:
+\begin{equation}
+\begin{aligned}
+  s_k &= \sigma\!\left(\frac{\log u - \log(1-u) + \alpha_k}{\beta}\right), \\
+  g_k &= \text{clip}\!\big(s_k(\zeta - \gamma) + \gamma,\, 0,\, 1\big),
+\end{aligned}
+\end{equation}
+with $\beta = 2/3$, $\gamma = -0.1$, and $\zeta = 1.1$. At inference, $s_k = \sigma(\alpha_k / \beta)$ produces exact zeros for dormant cores. Crucially, to prevent optimizer ``gate-shrinking'' (where $g_k$ becomes tiny while output weights grow), the metabolic energy penalty is placed on the expected $L_0$ norm:
+\begin{equation}
+  \mathcal{L}_{\text{total}} = \mathcal{L}_{\text{task}} + \lambda_{\text{energy}} \sum_{k=1}^{K} \sigma\!\left(\alpha_k - \beta \log\frac{-\gamma}{\zeta}\right).
+\end{equation}
+During training, dormant cores receive a small deterministic probe $g_{\text{exec},k} = \max(g_k, \epsilon_{\text{probe}})$ ($\epsilon_{\text{probe}} = 0.03$) so they reliably sense residual task error and wake up when needed.
+
+\subsection{High-Cohesion Batched Cores and Low-Rank Bus}
+For $t = 1, \dots, T$ recurrent communication steps, all $K$ cores execute in parallel via a single \texttt{einsum} kernel:
+\begin{equation}
+\begin{aligned}
+  h_k^{(t)} &= \text{SiLU}\!\left(z_k^{(t-1)} W_{\text{up},k} + b_{\text{up},k}\right), \\
+  c_k^{(t)} &= g_{\text{exec},k} \cdot \left(h_k^{(t)} W_{\text{down},k} + b_{\text{down},k}\right),
+\end{aligned}
+\end{equation}
+followed by low-rank inter-core mixing $z^{(t)} = z^{(0)} + M_{\text{mix}} \odot W_{\text{mix}}\, c^{(t)}$ and gated readout $\hat{y} = \sum_{k=1}^K g_{\text{exec},k}\, z_k^{(T)} W_{\text{out},k}$.
+
+\subsection{Asymmetric Coupling Isolation for Continual Learning}
+When task $\tau$ finishes, let $\mathcal{A}_\tau = \{k : g_k > 0.05\}$ denote active cores and $\mathcal{F}_\tau$ denote all frozen cores so far, with dormant pool $\mathcal{D}_\tau = \{1, \dots, K\} \setminus \mathcal{F}_\tau$. We:
+\begin{enumerate}
+  \item Freeze parameters, gradients, and Adam momentum/weight-decay updates for all $k \in \mathcal{F}_\tau$ and all prior output heads $h_{<\tau}$.
+  \item Enforce asymmetric zero masks $M_{\text{mix}}[\mathcal{F}_\tau, \mathcal{D}_\tau] = 0$ and $M_{\text{out}}[\mathcal{D}_\tau, :, h_{<\tau}] = 0$ so newly recruited cores can read from prior representations if helpful, but can never inject noise into prior task outputs.
+  \item Reset optimizer state for $\mathcal{D}_\tau$ and re-initialize $\alpha_k = -1.35$ for $k \in \mathcal{D}_\tau$ so stale negative momentum never suppresses future core birth.
+\end{enumerate}
+
+\section{Experiments and Results}
+
+\subsection{Two-Phase Compositional Regression Benchmark}
+We first evaluate on an 8D $\rightarrow$ 2D non-linear compositional regression benchmark ($N_{\text{train}}=600, N_{\text{val}}=200$) where Task~1 predicts $\tanh(x_0 x_1) + 0.5\sin(x_2 + x_3)$ and Task~2 sequentially introduces $\tanh(x_4^2 - x_5^2) + 0.5(x_6 x_7)$ without replay. We compare our Modular Cores ($K=8, d_{\text{core}}=32, d_{\text{io}}=4, T=2$) against a 256-hidden-unit Dense MLP.
+
+\begin{table}[!htbp]
+\centering
+\caption{Two-phase compositional continual learning (MSE, lower is better).}
+\label{tab:two_phase}
+\resizebox{\linewidth}{!}{\begin{tabular}{lcccc}
+\toprule
+\textbf{Model} & \textbf{Cap.} & \textbf{T1 (P1)} & \textbf{T1 (P2)} & \textbf{Forgetting} \\
+\midrule
+Dense MLP & $100\%$ & $0.0152$ & $0.4010$ & $+0.3857$ \\
+\textbf{Fantastic Potato} & \textbf{4/8 $\rightarrow$ 6/8} & $0.0211$ & \textbf{0.0211} & \textbf{+0.0000} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+As shown in Table~\ref{tab:two_phase} and Figure~\ref{fig:two_phase}, our model recruits $4/8$ cores for Task~1 and spawns $2$ new cores ($6/8$) for Task~2 ($0.0421$ MSE), maintaining exact \textbf{+0.0000 forgetting} on Task~1.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_two_phase_forgetting.png}
+  \caption{Validation MSE on the 2-phase compositional benchmark. Dense MLP suffers $+0.3857$ forgetting, while Fantastic Potato retains $0.0211$ MSE with zero drift.}
+  \label{fig:two_phase}
+\end{figure}
+
+\subsection{Five-Task Split-Digits Vision Benchmark}
+Next, we evaluate on a 5-task Split-Digits task-incremental benchmark ($16\times 16$ multi-font digit images $0$--$9$ across 6 fonts with $\pm 18^\circ$ random rotation, translation, and Gaussian noise; $2{,}200$ train / $800$ test samples) across tasks $[0,1], [2,3], [4,5], [6,7], [8,9]$. We configure $K=15$ cores ($d_{\text{core}}=96, d_{\text{io}}=12, T=2$) with a recruitment cap of 3 new cores per task, versus a 256-unit Dense MLP.
+
+\begin{table}[!htbp]
+\centering
+\caption{Five-task Split-Digits accuracy (\%) after Task~5 and core usage.}
+\label{tab:split_digits}
+\resizebox{\linewidth}{!}{\begin{tabular}{lcccccc}
+\toprule
+\textbf{Model} & \textbf{T1} & \textbf{T2} & \textbf{T3} & \textbf{T4} & \textbf{T5} & \textbf{Avg} \\
+\midrule
+Dense MLP & $96.2$ & $69.4$ & $98.8$ & $98.8$ & $98.8$ & \textbf{92.4} \\
+\textbf{Fantastic Potato (13/15)} & \textbf{98.1} & \textbf{71.9} & $91.9$ & \textbf{98.8} & $55.0$ & $83.1$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_five_task_split_digits.png}
+  \caption{Task~2 retention across sequential phases alongside progressive core awakening ($5 \rightarrow 8 \rightarrow 11 \rightarrow 13$ out of $15$).}
+  \label{fig:split_digits}
+\end{figure}
+
+Figure~\ref{fig:split_digits} and Table~\ref{tab:split_digits} highlight a sharp dichotomy: Dense MLP's Task~2 accuracy drops from $97.5\%$ to $69.4\%$ ($-28.1\%$ forgetting), whereas Fantastic Potato exhibits \textbf{0.0\% forgetting across all five tasks} ($98.1\%$, $71.9\%$, $91.9\%$, $98.8\%$ remain invariant).
+
+\section{Limitations and Future Work}
+While Asymmetric Coupling Isolation eliminates forgetting completely, recruiting only $2$--$3$ narrow cores ($d_{\text{io}}=12$) directly on raw 256-pixel inputs restricts single-task representational bandwidth on harder pairs (Task~2 at $71.9\%$ and Task~5 at $55.0\%$), lowering average accuracy ($83.1\%$) below Dense MLP ($92.4\%$). Pairing the modular core pool with a shared or slowly adapting convolutional feature stem—and scaling to Split-CIFAR-100—is a direct next step.
+
+\section{Conclusion}
+Fantastic Potato demonstrates that Gray-Scott-inspired resource competition and high-cohesion/low-coupling modularity can be realized in fixed-shape, GPU-parallel \texttt{einsum} tensors. By combining Hard-Concrete $L_0$ energy gating with Asymmetric Coupling Isolation, the architecture achieves strictly zero catastrophic forgetting without replay across compositional and sequential vision benchmarks.
+
+\begin{thebibliography}{9}
+
+\bibitem{pearson1993complex}
+J.~E. Pearson, ``Complex patterns in a simple system,'' \textit{Science}, vol.~261, no.~5118, pp.~189--192, 1993. \href{https://www.osti.gov/biblio/6385823}{OSTI:6385823}.
+
+\bibitem{kirkpatrick2017overcoming}
+J.~Kirkpatrick et al., ``Overcoming catastrophic forgetting in neural networks,'' \textit{PNAS}, vol.~114, no.~13, pp.~3521--3526, 2017. \href{https://arxiv.org/abs/1612.00796}{arXiv:1612.00796}.
+
+\bibitem{mallya2018packnet}
+A.~Mallya and S.~Lazebnik, ``PackNet: Adding multiple tasks to a single network by iterative pruning,'' in \textit{Proc. CVPR}, 2018. \href{https://arxiv.org/abs/1711.05769}{arXiv:1711.05769}.
+
+\bibitem{louizos2018learning}
+C.~Louizos, M.~Welling, and D.~P. Kingma, ``Learning sparse neural networks through $L_0$ regularization,'' in \textit{Proc. ICLR}, 2018. \href{https://arxiv.org/pdf/1712.01312}{arXiv:1712.01312}.
+
+\bibitem{goyal2019rims}
+A.~Goyal et al., ``Recurrent independent mechanisms,'' in \textit{Proc. ICLR}, 2021. \href{https://arxiv.org/abs/1909.10893}{arXiv:1909.10893}.
+
+\bibitem{vanrullen2021gwt}
+R.~VanRullen and R.~Kanai, ``Deep learning and the global workspace theory,'' \textit{Trends in Neurosciences}, 2021. \href{https://arxiv.org/abs/2012.10390}{arXiv:2012.10390}.
+
+\bibitem{goyal2021coordination}
+A.~Goyal et al., ``Coordination among neural modules through a shared global workspace,'' \textit{arXiv preprint}, 2021. \href{https://arxiv.org/abs/2103.01197}{arXiv:2103.01197}.
+
+\bibitem{liu2023bimt}
+Z.~Liu et al., ``Growing brains: Co-emergence of anatomical and functional modularity in recurrent neural networks,'' \textit{arXiv preprint}, 2023. \href{https://arxiv.org/abs/2310.07711}{arXiv:2310.07711}.
+
+\bibitem{breaking2024modularity}
+``Breaking neural network scaling laws with modularity,'' \textit{arXiv preprint}, 2024. \href{https://arxiv.org/abs/2409.05780}{arXiv:2409.05780}.
+
+\bibitem{growing2026bdt}
+``Growing a neural network in breadth, depth, and time,'' \textit{arXiv preprint}, 2026. \href{https://arxiv.org/abs/2605.25174}{arXiv:2605.25174}.
+
+\bibitem{l0moe2026}
+``Accelerating dense LLMs via $L_0$-regularized Mixture-of-Experts,'' \textit{arXiv preprint}, 2026. \href{https://arxiv.org/html/2609.21672v1}{arXiv:2609.21672}.
+
+\end{thebibliography}
+
+\end{document}
